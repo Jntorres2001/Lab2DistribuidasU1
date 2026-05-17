@@ -1,0 +1,1052 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>WebSocket Lab — Sistemas Distribuidos</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;700&family=Space+Grotesk:wght@300;400;500;600;700&display=swap');
+
+  :root {
+    --bg: #0a0e1a;
+    --surface: #111827;
+    --surface2: #1a2235;
+    --border: #1e2d45;
+    --accent: #00d4ff;
+    --accent2: #7c3aed;
+    --accent3: #10b981;
+    --warn: #f59e0b;
+    --danger: #ef4444;
+    --text: #e2e8f0;
+    --text2: #94a3b8;
+    --text3: #475569;
+    --glow: rgba(0, 212, 255, 0.15);
+    --radius: 10px;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: 'Space Grotesk', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  /* HEADER */
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 20px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+    gap: 12px;
+  }
+  .logo { font-family: 'JetBrains Mono', monospace; font-weight: 700; font-size: 14px; color: var(--accent); letter-spacing: 0.05em; }
+  .logo span { color: var(--text2); font-weight: 300; }
+  .status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--danger); transition: all .3s; flex-shrink: 0; }
+  .status-dot.connected { background: var(--accent3); box-shadow: 0 0 8px var(--accent3); animation: pulse 2s infinite; }
+  .status-dot.connecting { background: var(--warn); animation: blink .5s infinite; }
+  @keyframes pulse { 0%,100% { opacity:1; } 50% { opacity:.5; } }
+  @keyframes blink { 0%,100% { opacity:1; } 50% { opacity:0; } }
+
+  .header-right { display: flex; align-items: center; gap: 10px; }
+  .badge { font-family: 'JetBrains Mono', monospace; font-size: 11px; background: var(--surface2); border: 1px solid var(--border); padding: 3px 8px; border-radius: 20px; color: var(--text2); white-space: nowrap; }
+  .badge.active { border-color: var(--accent); color: var(--accent); }
+
+  /* TABS */
+  .tabs { display: flex; gap: 2px; background: var(--surface); border-bottom: 1px solid var(--border); flex-shrink: 0; padding: 0 4px; overflow-x: auto; }
+  .tab { padding: 10px 16px; font-size: 12px; font-weight: 500; color: var(--text3); cursor: pointer; border-bottom: 2px solid transparent; transition: all .2s; white-space: nowrap; letter-spacing: 0.04em; user-select: none; }
+  .tab:hover { color: var(--text2); }
+  .tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+
+  /* MAIN LAYOUT */
+  .main { display: flex; flex: 1; overflow: hidden; }
+
+  /* SIDEBAR */
+  .sidebar { width: 220px; background: var(--surface); border-right: 1px solid var(--border); display: flex; flex-direction: column; flex-shrink: 0; }
+  .sidebar-section { padding: 12px; border-bottom: 1px solid var(--border); }
+  .sidebar-title { font-family: 'JetBrains Mono', monospace; font-size: 10px; color: var(--text3); letter-spacing: 0.1em; text-transform: uppercase; margin-bottom: 8px; }
+  .room-list, .user-list { display: flex; flex-direction: column; gap: 2px; }
+  .room-item {
+    display: flex; align-items: center; gap: 8px; padding: 6px 8px;
+    border-radius: 6px; cursor: pointer; font-size: 13px; color: var(--text2);
+    transition: all .15s;
+  }
+  .room-item:hover { background: var(--surface2); color: var(--text); }
+  .room-item.active { background: rgba(0,212,255,.1); color: var(--accent); }
+  .room-item .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--text3); flex-shrink: 0; }
+  .room-item.active .dot { background: var(--accent); }
+
+  .user-item { display: flex; align-items: center; gap: 8px; padding: 4px 8px; font-size: 12px; color: var(--text2); }
+  .user-item .avatar { width: 22px; height: 22px; border-radius: 50%; background: var(--accent2); display: flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 700; flex-shrink: 0; }
+  .user-item.me .avatar { background: var(--accent); color: var(--bg); }
+
+  .room-input { display: flex; gap: 6px; margin-top: 8px; }
+  .room-input input { flex: 1; background: var(--surface2); border: 1px solid var(--border); color: var(--text); border-radius: 6px; padding: 5px 8px; font-size: 12px; font-family: inherit; outline: none; }
+  .room-input input:focus { border-color: var(--accent); }
+  .btn-small { background: var(--accent); color: var(--bg); border: none; border-radius: 6px; padding: 5px 10px; font-size: 12px; font-weight: 600; cursor: pointer; transition: opacity .15s; }
+  .btn-small:hover { opacity: .85; }
+
+  /* PANEL CONTENT */
+  .panel { flex: 1; display: none; flex-direction: column; overflow: hidden; }
+  .panel.active { display: flex; }
+
+  /* CHAT PANEL */
+  .messages {
+    flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 10px;
+    scrollbar-width: thin; scrollbar-color: var(--border) transparent;
+  }
+  .messages::-webkit-scrollbar { width: 4px; }
+  .messages::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+  .msg {
+    display: flex; flex-direction: column; gap: 3px; max-width: 75%;
+    animation: slideIn .2s ease-out;
+  }
+  @keyframes slideIn { from { opacity:0; transform: translateY(6px); } to { opacity:1; transform: translateY(0); } }
+  .msg.me { align-self: flex-end; }
+  .msg-meta { font-size: 11px; color: var(--text3); display: flex; gap: 6px; align-items: center; }
+  .msg.me .msg-meta { justify-content: flex-end; }
+  .msg-username { font-weight: 600; color: var(--text2); }
+  .msg.me .msg-username { color: var(--accent); }
+  .msg-bubble {
+    background: var(--surface2); border: 1px solid var(--border); border-radius: 10px 10px 10px 2px;
+    padding: 8px 12px; font-size: 13.5px; line-height: 1.5; word-break: break-word;
+  }
+  .msg.me .msg-bubble { background: rgba(0,212,255,.12); border-color: rgba(0,212,255,.25); border-radius: 10px 10px 2px 10px; }
+
+  .msg-image { max-width: 280px; border-radius: 8px; cursor: pointer; border: 1px solid var(--border); }
+  .msg-file { display: flex; align-items: center; gap: 10px; padding: 10px 14px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; }
+  .msg-file .file-icon { font-size: 22px; }
+  .msg-file .file-info { display: flex; flex-direction: column; gap: 2px; }
+  .msg-file .file-name { font-size: 13px; font-weight: 500; }
+  .msg-file .file-size { font-size: 11px; color: var(--text3); }
+  .msg-file .file-dl { font-size: 11px; color: var(--accent); cursor: pointer; text-decoration: underline; }
+
+  .sys-msg { align-self: center; font-size: 11px; color: var(--text3); background: var(--surface2); border: 1px solid var(--border); padding: 3px 10px; border-radius: 20px; font-family: 'JetBrains Mono', monospace; }
+
+  .typing-indicator { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text3); padding: 0 4px; height: 20px; }
+  .typing-dots span { display: inline-block; width: 5px; height: 5px; border-radius: 50%; background: var(--text3); animation: typingBounce 1.2s infinite; }
+  .typing-dots span:nth-child(2) { animation-delay: .2s; }
+  .typing-dots span:nth-child(3) { animation-delay: .4s; }
+  @keyframes typingBounce { 0%,60%,100% { transform: translateY(0); } 30% { transform: translateY(-4px); } }
+
+  /* CHAT INPUT */
+  .chat-input-area { border-top: 1px solid var(--border); padding: 12px 16px; display: flex; flex-direction: column; gap: 8px; }
+  .input-row { display: flex; gap: 8px; align-items: flex-end; }
+  .msg-input {
+    flex: 1; background: var(--surface2); border: 1px solid var(--border); color: var(--text);
+    border-radius: 10px; padding: 10px 14px; font-size: 14px; font-family: inherit;
+    outline: none; resize: none; min-height: 42px; max-height: 120px; line-height: 1.4;
+    transition: border-color .2s;
+  }
+  .msg-input:focus { border-color: var(--accent); }
+  .msg-input::placeholder { color: var(--text3); }
+  .btn-send { background: var(--accent); color: var(--bg); border: none; border-radius: 10px; padding: 10px 18px; font-size: 14px; font-weight: 700; cursor: pointer; transition: all .15s; height: 42px; flex-shrink: 0; }
+  .btn-send:hover { opacity: .85; transform: scale(1.02); }
+  .btn-send:disabled { opacity: .4; cursor: not-allowed; }
+
+  .attach-row { display: flex; gap: 6px; }
+  .btn-attach { display: flex; align-items: center; gap: 5px; background: var(--surface2); border: 1px solid var(--border); color: var(--text2); border-radius: 8px; padding: 5px 10px; font-size: 12px; cursor: pointer; transition: all .15s; }
+  .btn-attach:hover { border-color: var(--accent); color: var(--accent); }
+
+  /* USERNAME FIELD */
+  .username-row { display: flex; gap: 6px; align-items: center; padding: 8px 12px; background: rgba(0,212,255,.05); border-bottom: 1px solid var(--border); font-size: 12px; color: var(--text2); }
+  .username-row input { background: transparent; border: none; color: var(--accent); font-weight: 600; font-family: 'JetBrains Mono', monospace; font-size: 12px; outline: none; width: 150px; }
+
+  /* CANVAS PANEL */
+  #canvasPanel { background: var(--bg); }
+  .canvas-toolbar { padding: 10px 16px; display: flex; align-items: center; gap: 12px; border-bottom: 1px solid var(--border); background: var(--surface); flex-wrap: wrap; }
+  .tool-btn { width: 32px; height: 32px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface2); cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 16px; transition: all .15s; }
+  .tool-btn.active, .tool-btn:hover { border-color: var(--accent); background: rgba(0,212,255,.1); }
+  .color-swatches { display: flex; gap: 5px; }
+  .swatch { width: 22px; height: 22px; border-radius: 4px; cursor: pointer; border: 2px solid transparent; transition: all .15s; }
+  .swatch.active, .swatch:hover { border-color: var(--text); transform: scale(1.15); }
+  .stroke-slider { accent-color: var(--accent); width: 80px; }
+  .canvas-wrap { flex: 1; display: flex; align-items: center; justify-content: center; overflow: hidden; position: relative; }
+  #drawingCanvas { background: #fff; cursor: crosshair; display: block; max-width: 100%; max-height: 100%; }
+
+  /* LOG PANEL */
+  #logPanel { flex-direction: column; }
+  .log-area { flex: 1; overflow-y: auto; padding: 12px 16px; font-family: 'JetBrains Mono', monospace; font-size: 12px; color: var(--text2); display: flex; flex-direction: column; gap: 4px; }
+  .log-entry { display: flex; gap: 10px; }
+  .log-time { color: var(--text3); flex-shrink: 0; }
+  .log-type { width: 10px; flex-shrink: 0; }
+  .log-type.send { color: var(--accent); }
+  .log-type.recv { color: var(--accent3); }
+  .log-type.sys { color: var(--warn); }
+  .log-type.err { color: var(--danger); }
+  .log-msg { word-break: break-all; }
+
+  /* STATS PANEL */
+  #statsPanel { padding: 20px; gap: 16px; overflow-y: auto; }
+  .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
+  .stat-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; }
+  .stat-label { font-size: 11px; color: var(--text3); text-transform: uppercase; letter-spacing: .06em; margin-bottom: 6px; font-family: 'JetBrains Mono', monospace; }
+  .stat-value { font-size: 28px; font-weight: 700; color: var(--accent); font-family: 'JetBrains Mono', monospace; }
+  .stat-sub { font-size: 12px; color: var(--text3); margin-top: 3px; }
+
+  /* MISC */
+  .hidden { display: none !important; }
+  .reconnecting-banner { background: rgba(245,158,11,.15); border: 1px solid var(--warn); color: var(--warn); text-align: center; padding: 6px; font-size: 12px; font-family: 'JetBrains Mono', monospace; }
+  
+  /* SCROLLBAR */
+  ::-webkit-scrollbar { width: 5px; height: 5px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+  /* MODAL */
+  .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,.7); z-index: 100; display: flex; align-items: center; justify-content: center; backdrop-filter: blur(4px); }
+  .modal-overlay.hidden { display: none; }
+  .modal { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 20px; max-width: 90vw; max-height: 90vh; overflow: auto; }
+  .modal img { max-width: 80vw; max-height: 80vh; }
+  .modal-close { position: absolute; top: 16px; right: 16px; background: var(--danger); border: none; color: #fff; border-radius: 6px; padding: 4px 10px; cursor: pointer; font-weight: 700; }
+</style>
+</head>
+<body>
+
+<!-- HEADER -->
+<header>
+  <div class="logo">WS<span>/</span>Lab <span>— Sistemas Distribuidos</span></div>
+  <div class="header-right">
+    <span class="badge" id="reconnBadge" style="display:none;border-color:var(--warn);color:var(--warn);">⟳ Reconectando...</span>
+    <span class="badge active" id="roomBadge"># general</span>
+    <span class="badge" id="usersBadge">0 usuarios</span>
+    <div class="status-dot" id="statusDot"></div>
+  </div>
+</header>
+
+<!-- USERNAME BAR -->
+<div class="username-row">
+  <span>Tu nombre:</span>
+  <input type="text" id="usernameInput" placeholder="Usuario" maxlength="30">
+  <button class="btn-small" onclick="updateUsername()">Cambiar</button>
+</div>
+
+<!-- RECONNECTING BANNER -->
+<div class="reconnecting-banner hidden" id="reconnBanner">
+  ⚠ Conexión perdida. Intentando reconectar... (Reto 8: Reconexión automática)
+</div>
+
+<!-- TABS -->
+<div class="tabs">
+  <div class="tab active" onclick="switchTab('chat')">💬 Chat</div>
+  <div class="tab" onclick="switchTab('canvas')">🎨 Pizarra</div>
+  <div class="tab" onclick="switchTab('log')">📡 Protocolo</div>
+  <div class="tab" onclick="switchTab('stats')">📊 Estadísticas</div>
+</div>
+
+<!-- MAIN -->
+<div class="main">
+
+  <!-- SIDEBAR -->
+  <div class="sidebar">
+    <!-- Salas -->
+    <div class="sidebar-section">
+      <div class="sidebar-title">Salas (Reto 6)</div>
+      <div class="room-list" id="roomList">
+        <div class="room-item active" data-room="general" onclick="changeRoom('general')">
+          <div class="dot"></div> general
+        </div>
+        <div class="room-item" data-room="tecnologia" onclick="changeRoom('tecnologia')">
+          <div class="dot"></div> tecnología
+        </div>
+        <div class="room-item" data-room="random" onclick="changeRoom('random')">
+          <div class="dot"></div> random
+        </div>
+      </div>
+      <div class="room-input" style="margin-top:8px;">
+        <input type="text" id="newRoomInput" placeholder="nueva sala..." maxlength="20">
+        <button class="btn-small" onclick="createRoom()">+</button>
+      </div>
+    </div>
+    <!-- Usuarios -->
+    <div class="sidebar-section" style="flex:1;overflow-y:auto;">
+      <div class="sidebar-title">Conectados (Reto 3)</div>
+      <div class="user-list" id="userList">
+        <div class="user-item" style="color:var(--text3);font-size:12px;">Sin conexión</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- CHAT PANEL -->
+  <div class="panel active" id="chatPanel" style="flex-direction:column;">
+    <div class="messages" id="messages"></div>
+    <div class="typing-indicator" id="typingIndicator" style="padding:0 16px;"></div>
+    <div class="chat-input-area">
+      <div class="attach-row">
+        <label class="btn-attach">
+          🖼 Imagen <input type="file" id="imageInput" accept="image/*" style="display:none" onchange="sendImage(this)">
+        </label>
+        <label class="btn-attach">
+          📎 Archivo <input type="file" id="fileInput" style="display:none" onchange="sendFile(this)">
+        </label>
+      </div>
+      <div class="input-row">
+        <textarea class="msg-input" id="msgInput" placeholder="Escribe un mensaje... (Enter para enviar)" rows="1"
+          onkeydown="handleKey(event)" oninput="handleTyping()"></textarea>
+        <button class="btn-send" id="sendBtn" onclick="sendMessage()">Enviar ▶</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- CANVAS PANEL -->
+  <div class="panel" id="canvasPanel">
+    <div class="canvas-toolbar">
+      <div class="tool-btn active" id="toolPen" onclick="setTool('pen')" title="Lápiz">✏️</div>
+      <div class="tool-btn" id="toolEraser" onclick="setTool('eraser')" title="Borrador">🧹</div>
+      <div class="color-swatches" id="colorSwatches">
+        <div class="swatch active" style="background:#1a1a2e;" data-color="#1a1a2e" onclick="setColor(this)"></div>
+        <div class="swatch" style="background:#00d4ff;" data-color="#00d4ff" onclick="setColor(this)"></div>
+        <div class="swatch" style="background:#ef4444;" data-color="#ef4444" onclick="setColor(this)"></div>
+        <div class="swatch" style="background:#10b981;" data-color="#10b981" onclick="setColor(this)"></div>
+        <div class="swatch" style="background:#f59e0b;" data-color="#f59e0b" onclick="setColor(this)"></div>
+        <div class="swatch" style="background:#7c3aed;" data-color="#7c3aed" onclick="setColor(this)"></div>
+        <div class="swatch" style="background:#ec4899;" data-color="#ec4899" onclick="setColor(this)"></div>
+        <div class="swatch" style="background:#fff;" data-color="#ffffff" onclick="setColor(this)"></div>
+      </div>
+      <input type="range" class="stroke-slider" id="strokeSlider" min="1" max="40" value="4" title="Grosor">
+      <button class="btn-small" style="background:var(--danger)" onclick="clearCanvas()">🗑 Borrar todo</button>
+      <span style="font-size:11px;color:var(--text3);">Reto 9: Pizarra colaborativa en tiempo real</span>
+    </div>
+    <div class="canvas-wrap">
+      <canvas id="drawingCanvas" width="900" height="600"></canvas>
+    </div>
+  </div>
+
+  <!-- LOG PANEL -->
+  <div class="panel" id="logPanel">
+    <div class="log-area" id="logArea"></div>
+    <div style="padding:10px 16px;border-top:1px solid var(--border);display:flex;gap:8px;">
+      <button class="btn-small" style="background:var(--danger)" onclick="clearLog()">Limpiar log</button>
+      <span style="font-size:11px;color:var(--text3);display:flex;align-items:center;">
+        <span style="color:var(--accent)">↑</span> enviado &nbsp;
+        <span style="color:var(--accent3)">↓</span> recibido &nbsp;
+        <span style="color:var(--warn)">◆</span> sistema
+      </span>
+    </div>
+  </div>
+
+  <!-- STATS PANEL -->
+  <div class="panel" id="statsPanel" style="flex-direction:column;">
+    <h3 style="font-family:'JetBrains Mono',monospace;font-size:13px;color:var(--text3);margin-bottom:4px;">ESTADÍSTICAS EN TIEMPO REAL</h3>
+    <div class="stats-grid">
+      <div class="stat-card">
+        <div class="stat-label">Estado</div>
+        <div class="stat-value" id="statStatus" style="font-size:20px;">●</div>
+        <div class="stat-sub" id="statStatusText">Desconectado</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Usuarios online</div>
+        <div class="stat-value" id="statUsers">0</div>
+        <div class="stat-sub">en este servidor</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Mensajes enviados</div>
+        <div class="stat-value" id="statMsgSent">0</div>
+        <div class="stat-sub">en esta sesión</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Mensajes recibidos</div>
+        <div class="stat-value" id="statMsgRecv">0</div>
+        <div class="stat-sub">en esta sesión</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Sala actual</div>
+        <div class="stat-value" id="statRoom" style="font-size:18px;">#general</div>
+        <div class="stat-sub">canal activo</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Reconexiones</div>
+        <div class="stat-value" id="statReconn">0</div>
+        <div class="stat-sub">intentos automáticos</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Tiempo conectado</div>
+        <div class="stat-value" id="statUptime" style="font-size:18px;">00:00</div>
+        <div class="stat-sub">mm:ss</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Latencia (ping)</div>
+        <div class="stat-value" id="statPing">—</div>
+        <div class="stat-sub">milisegundos</div>
+      </div>
+    </div>
+
+    <h3 style="font-family:'JetBrains Mono',monospace;font-size:13px;color:var(--text3);margin-top:16px;margin-bottom:8px;">RETOS IMPLEMENTADOS</h3>
+    <div style="display:flex;flex-direction:column;gap:6px;">
+      <div style="background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:10px 14px;display:flex;gap:10px;align-items:center;">
+        <span style="color:var(--accent3);font-size:16px;">✅</span>
+        <div><strong>Reto 1:</strong> Envío de imágenes — selección y transmisión por WebSocket en base64</div>
+      </div>
+      <div style="background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:10px 14px;display:flex;gap:10px;align-items:center;">
+        <span style="color:var(--accent3);font-size:16px;">✅</span>
+        <div><strong>Reto 2:</strong> Envío de archivos — transferencia de archivos pequeños con descarga</div>
+      </div>
+      <div style="background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:10px 14px;display:flex;gap:10px;align-items:center;">
+        <span style="color:var(--accent3);font-size:16px;">✅</span>
+        <div><strong>Reto 3:</strong> Usuarios conectados — lista en tiempo real en el sidebar izquierdo</div>
+      </div>
+      <div style="background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:10px 14px;display:flex;gap:10px;align-items:center;">
+        <span style="color:var(--accent3);font-size:16px;">✅</span>
+        <div><strong>Reto 4:</strong> Notificación de conexión/desconexión — mensajes de sistema en el chat</div>
+      </div>
+      <div style="background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:10px 14px;display:flex;gap:10px;align-items:center;">
+        <span style="color:var(--accent3);font-size:16px;">✅</span>
+        <div><strong>Reto 5:</strong> Historial temporal — últimos 100 mensajes, enviados al unirse a una sala</div>
+      </div>
+      <div style="background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:10px 14px;display:flex;gap:10px;align-items:center;">
+        <span style="color:var(--accent3);font-size:16px;">✅</span>
+        <div><strong>Reto 6:</strong> Salas/canales — general, tecnología, random y creación de salas custom</div>
+      </div>
+      <div style="background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:10px 14px;display:flex;gap:10px;align-items:center;">
+        <span style="color:var(--accent3);font-size:16px;">✅</span>
+        <div><strong>Reto 7:</strong> Indicador de escritura — "X está escribiendo..." con animación de puntos</div>
+      </div>
+      <div style="background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:10px 14px;display:flex;gap:10px;align-items:center;">
+        <span style="color:var(--accent3);font-size:16px;">✅</span>
+        <div><strong>Reto 8:</strong> Reconexión automática — backoff exponencial (1s, 2s, 4s, 8s...)</div>
+      </div>
+      <div style="background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:10px 14px;display:flex;gap:10px;align-items:center;">
+        <span style="color:var(--accent3);font-size:16px;">✅</span>
+        <div><strong>Reto 9:</strong> Pizarra colaborativa — canvas compartido en tiempo real entre todos los clientes</div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<!-- IMAGE MODAL -->
+<div class="modal-overlay hidden" id="imgModal" onclick="closeImgModal()">
+  <div class="modal" onclick="event.stopPropagation()">
+    <img id="imgModalImg" src="" alt="">
+    <button class="modal-close" onclick="closeImgModal()">✕</button>
+  </div>
+</div>
+
+<script>
+// ═══════════════════════════════════════════════════════
+// ESTADO DE LA APLICACIÓN
+// ═══════════════════════════════════════════════════════
+let ws = null;
+let myId = null;
+let myUsername = 'Cargando...';
+let currentRoom = 'general';
+let isConnected = false;
+let reconnectAttempts = 0;
+let reconnectTimer = null;
+let connectTime = null;
+let uptimeInterval = null;
+let pingInterval = null;
+let lastPingTime = null;
+let typingTimer = null;
+let isTyping = false;
+let stats = { sent: 0, received: 0, reconnections: 0 };
+const typingUsers = new Map(); // username → timeout
+
+// ═══════════════════════════════════════════════════════
+// WEBSOCKET — RETO 8: RECONEXIÓN AUTOMÁTICA
+// ═══════════════════════════════════════════════════════
+function connect() {
+  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  const url = `${proto}//${location.host}`;
+
+  logEntry('sys', `Conectando a ${url}...`);
+  setStatus('connecting');
+
+  ws = new WebSocket(url);
+
+  ws.onopen = () => {
+    reconnectAttempts = 0;
+    isConnected = true;
+    setStatus('connected');
+    document.getElementById('reconnBanner').classList.add('hidden');
+    document.getElementById('reconnBadge').style.display = 'none';
+    connectTime = Date.now();
+    startUptimeTimer();
+    startPingInterval();
+    logEntry('sys', '✓ Conexión WebSocket establecida');
+  };
+
+  ws.onmessage = (event) => {
+    stats.received++;
+    updateStats();
+    try {
+      const data = JSON.parse(event.data);
+      logEntry('recv', JSON.stringify(data).substring(0, 200));
+      handleMessage(data);
+    } catch(e) {
+      logEntry('err', 'Error parseando mensaje: ' + e.message);
+    }
+  };
+
+  ws.onclose = (e) => {
+    isConnected = false;
+    setStatus('disconnected');
+    clearInterval(uptimeInterval);
+    clearInterval(pingInterval);
+    logEntry('sys', `Conexión cerrada (código ${e.code})`);
+    // ── RETO 8: Reconexión con backoff exponencial ──
+    if (reconnectAttempts < 10) {
+      const delay = Math.min(1000 * Math.pow(2, reconnectAttempts), 30000);
+      reconnectAttempts++;
+      stats.reconnections++;
+      document.getElementById('statReconn').textContent = stats.reconnections;
+      document.getElementById('reconnBanner').classList.remove('hidden');
+      document.getElementById('reconnBadge').style.display = '';
+      logEntry('sys', `⟳ Reconectando en ${delay/1000}s... (intento ${reconnectAttempts})`);
+      reconnectTimer = setTimeout(connect, delay);
+    }
+  };
+
+  ws.onerror = (err) => {
+    logEntry('err', 'Error WebSocket');
+  };
+}
+
+// ═══════════════════════════════════════════════════════
+// MANEJADOR DE MENSAJES
+// ═══════════════════════════════════════════════════════
+function handleMessage(data) {
+  switch(data.type) {
+
+    case 'welcome':
+      myId = data.clientId;
+      myUsername = data.username;
+      document.getElementById('usernameInput').value = myUsername;
+      logEntry('sys', `ID asignado: ${myId}`);
+      // Cargar historial
+      if (data.history) {
+        data.history.forEach(m => renderMessage(m, true));
+        if (data.history.length > 0) addSysMsg(`— Historial: ${data.history.length} mensajes anteriores —`);
+      }
+      // Actualizar usuarios
+      if (data.connectedUsers) updateUserList(data.connectedUsers);
+      break;
+
+    case 'message':
+      renderMessage(data);
+      break;
+
+    case 'image_message':
+      renderImageMessage(data);
+      break;
+
+    case 'file_message':
+      renderFileMessage(data);
+      break;
+
+    // ── RETO 4: Notificaciones ──
+    case 'user_connected':
+      addSysMsg(`🟢 ${data.username} se conectó (${data.totalUsers} usuario${data.totalUsers!==1?'s':''} en línea)`);
+      updateUsersCount(data.totalUsers);
+      send({ type: 'get_users' });
+      break;
+
+    case 'user_disconnected':
+      addSysMsg(`🔴 ${data.username} se desconectó (${data.totalUsers} usuario${data.totalUsers!==1?'s':''} en línea)`);
+      updateUsersCount(data.totalUsers);
+      send({ type: 'get_users' });
+      break;
+
+    // ── RETO 3: Usuarios ──
+    case 'users_list':
+      updateUserList(data.users);
+      updateUsersCount(data.totalUsers);
+      break;
+
+    // ── RETO 6: Salas ──
+    case 'room_joined':
+      currentRoom = data.room;
+      document.getElementById('roomBadge').textContent = `# ${data.room}`;
+      document.getElementById('statRoom').textContent = `#${data.room}`;
+      updateRoomUI(data.room);
+      updateUserList(data.users);
+      break;
+
+    case 'room_history':
+      document.getElementById('messages').innerHTML = '';
+      data.messages.forEach(m => renderMessage(m, true));
+      if (data.messages.length > 0) addSysMsg(`— Historial de #${data.room}: ${data.messages.length} mensajes —`);
+      break;
+
+    case 'user_joined_room':
+      if (data.room === currentRoom) addSysMsg(`➡️ ${data.username} entró a #${data.room}`);
+      break;
+
+    case 'user_left_room':
+      if (data.room === currentRoom) addSysMsg(`⬅️ ${data.username} salió de #${data.room}`);
+      break;
+
+    // ── RETO 7: Indicador de escritura ──
+    case 'user_typing':
+      updateTypingIndicator(data.username, data.isTyping);
+      break;
+
+    // ── RETO 9: Pizarra ──
+    case 'canvas_draw':
+      remoteDrawing(data.drawData);
+      break;
+
+    case 'canvas_clear':
+      clearCanvasLocal();
+      addSysMsg(`🎨 ${data.username} borró la pizarra`);
+      break;
+
+    case 'user_renamed':
+      if (data.oldName === myUsername) myUsername = data.newName;
+      addSysMsg(`✏️ ${data.oldName} → ${data.newName}`);
+      send({ type: 'get_users' });
+      break;
+
+    case 'username_updated':
+      myUsername = data.username;
+      break;
+
+    case 'pong':
+      if (lastPingTime) {
+        const latency = Date.now() - lastPingTime;
+        document.getElementById('statPing').textContent = latency;
+        lastPingTime = null;
+      }
+      break;
+  }
+}
+
+// ═══════════════════════════════════════════════════════
+// ENVÍO DE MENSAJES
+// ═══════════════════════════════════════════════════════
+function send(data) {
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify(data));
+    stats.sent++;
+    updateStats();
+    return true;
+  }
+  return false;
+}
+
+function sendMessage() {
+  const input = document.getElementById('msgInput');
+  const text = input.value.trim();
+  if (!text || !isConnected) return;
+  send({ type: 'message', text });
+  logEntry('send', `message: ${text}`);
+  input.value = '';
+  input.style.height = 'auto';
+  stopTyping();
+}
+
+function handleKey(e) {
+  if (e.key === 'Enter' && !e.shiftKey) {
+    e.preventDefault();
+    sendMessage();
+  }
+}
+
+// ── RETO 7: Typing indicator ──
+function handleTyping() {
+  const input = document.getElementById('msgInput');
+  input.style.height = 'auto';
+  input.style.height = Math.min(input.scrollHeight, 120) + 'px';
+
+  if (!isTyping) {
+    isTyping = true;
+    send({ type: 'typing_start' });
+  }
+  clearTimeout(typingTimer);
+  typingTimer = setTimeout(stopTyping, 2000);
+}
+
+function stopTyping() {
+  if (isTyping) {
+    isTyping = false;
+    send({ type: 'typing_stop' });
+  }
+}
+
+function updateTypingIndicator(username, typing) {
+  if (username === myUsername) return;
+  if (typing) {
+    typingUsers.set(username, setTimeout(() => {
+      typingUsers.delete(username);
+      renderTypingIndicator();
+    }, 3000));
+  } else {
+    const t = typingUsers.get(username);
+    if (t) clearTimeout(t);
+    typingUsers.delete(username);
+  }
+  renderTypingIndicator();
+}
+
+function renderTypingIndicator() {
+  const el = document.getElementById('typingIndicator');
+  if (typingUsers.size === 0) { el.innerHTML = ''; return; }
+  const names = Array.from(typingUsers.keys()).join(', ');
+  el.innerHTML = `<div class="typing-dots"><span></span><span></span><span></span></div> <span>${names} está${typingUsers.size>1?'n':''} escribiendo...</span>`;
+}
+
+// ── RETO 1: Imágenes ──
+function sendImage(input) {
+  const file = input.files[0];
+  if (!file) return;
+  if (file.size > 5 * 1024 * 1024) { alert('Imagen demasiado grande (máx 5MB)'); return; }
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    send({ type: 'send_image', imageData: e.target.result, mimeType: file.type, filename: file.name });
+    logEntry('send', `image: ${file.name} (${Math.round(file.size/1024)}KB)`);
+  };
+  reader.readAsDataURL(file);
+  input.value = '';
+}
+
+// ── RETO 2: Archivos ──
+function sendFile(input) {
+  const file = input.files[0];
+  if (!file) return;
+  if (file.size > 10 * 1024 * 1024) { alert('Archivo demasiado grande (máx 10MB)'); return; }
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    send({ type: 'send_file', fileData: e.target.result, mimeType: file.type, filename: file.name, fileSize: file.size });
+    logEntry('send', `file: ${file.name} (${Math.round(file.size/1024)}KB)`);
+  };
+  reader.readAsDataURL(file);
+  input.value = '';
+}
+
+// ── RETO 6: Salas ──
+function changeRoom(room) {
+  if (room === currentRoom) return;
+  send({ type: 'join_room', room });
+  logEntry('send', `join_room: ${room}`);
+}
+
+function createRoom() {
+  const input = document.getElementById('newRoomInput');
+  const room = input.value.trim().toLowerCase().replace(/\s+/g, '-');
+  if (!room) return;
+  input.value = '';
+  // Agregar al sidebar
+  const list = document.getElementById('roomList');
+  if (!list.querySelector(`[data-room="${room}"]`)) {
+    const item = document.createElement('div');
+    item.className = 'room-item';
+    item.dataset.room = room;
+    item.onclick = () => changeRoom(room);
+    item.innerHTML = `<div class="dot"></div> ${room}`;
+    list.appendChild(item);
+  }
+  changeRoom(room);
+}
+
+function updateRoomUI(room) {
+  document.querySelectorAll('.room-item').forEach(el => {
+    el.classList.toggle('active', el.dataset.room === room);
+  });
+}
+
+function updateUsername() {
+  const name = document.getElementById('usernameInput').value.trim();
+  if (!name) return;
+  send({ type: 'set_username', username: name });
+}
+
+// ═══════════════════════════════════════════════════════
+// RENDERIZADO DE MENSAJES
+// ═══════════════════════════════════════════════════════
+function renderMessage(data, isHistory = false) {
+  const messages = document.getElementById('messages');
+  const isMe = data.fromId === myId;
+  const time = new Date(data.timestamp).toLocaleTimeString('es', { hour:'2-digit', minute:'2-digit' });
+
+  const div = document.createElement('div');
+  div.className = `msg ${isMe ? 'me' : ''}`;
+  div.innerHTML = `
+    <div class="msg-meta">
+      <span class="msg-username">${isMe ? 'Tú' : data.from}</span>
+      <span>${time}</span>
+    </div>
+    <div class="msg-bubble">${escapeHtml(data.text)}</div>
+  `;
+  messages.appendChild(div);
+  if (!isHistory) scrollToBottom();
+}
+
+function renderImageMessage(data) {
+  const messages = document.getElementById('messages');
+  const isMe = data.fromId === myId;
+  const time = new Date(data.timestamp).toLocaleTimeString('es', { hour:'2-digit', minute:'2-digit' });
+
+  const div = document.createElement('div');
+  div.className = `msg ${isMe ? 'me' : ''}`;
+  div.innerHTML = `
+    <div class="msg-meta">
+      <span class="msg-username">${isMe ? 'Tú' : data.from}</span>
+      <span>${time} · 🖼 ${data.filename}</span>
+    </div>
+    <img class="msg-image" src="${data.imageData}" alt="${escapeHtml(data.filename)}" onclick="openImgModal('${data.imageData}')">
+  `;
+  messages.appendChild(div);
+  scrollToBottom();
+}
+
+function renderFileMessage(data) {
+  const messages = document.getElementById('messages');
+  const isMe = data.fromId === myId;
+  const time = new Date(data.timestamp).toLocaleTimeString('es', { hour:'2-digit', minute:'2-digit' });
+  const sizeKB = Math.round(data.fileSize / 1024);
+  const icon = getFileIcon(data.filename);
+
+  const div = document.createElement('div');
+  div.className = `msg ${isMe ? 'me' : ''}`;
+  div.innerHTML = `
+    <div class="msg-meta">
+      <span class="msg-username">${isMe ? 'Tú' : data.from}</span>
+      <span>${time}</span>
+    </div>
+    <div class="msg-file">
+      <div class="file-icon">${icon}</div>
+      <div class="file-info">
+        <div class="file-name">${escapeHtml(data.filename)}</div>
+        <div class="file-size">${sizeKB} KB</div>
+        <div class="file-dl" onclick="downloadFile('${data.fileData}','${escapeHtml(data.filename)}')">⬇ Descargar</div>
+      </div>
+    </div>
+  `;
+  messages.appendChild(div);
+  scrollToBottom();
+}
+
+function addSysMsg(text) {
+  const messages = document.getElementById('messages');
+  const div = document.createElement('div');
+  div.className = 'sys-msg';
+  div.textContent = text;
+  messages.appendChild(div);
+  scrollToBottom();
+}
+
+function scrollToBottom() {
+  const m = document.getElementById('messages');
+  m.scrollTop = m.scrollHeight;
+}
+
+// ═══════════════════════════════════════════════════════
+// PIZARRA COLABORATIVA — RETO 9
+// ═══════════════════════════════════════════════════════
+const canvas = document.getElementById('drawingCanvas');
+const ctx = canvas.getContext('2d');
+let drawing = false;
+let currentTool = 'pen';
+let currentColor = '#1a1a2e';
+let strokeWidth = 4;
+let lastX = 0, lastY = 0;
+
+function getCanvasPos(e) {
+  const rect = canvas.getBoundingClientRect();
+  const scaleX = canvas.width / rect.width;
+  const scaleY = canvas.height / rect.height;
+  const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+  const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+  return {
+    x: (clientX - rect.left) * scaleX,
+    y: (clientY - rect.top) * scaleY
+  };
+}
+
+canvas.addEventListener('mousedown', (e) => {
+  drawing = true;
+  const pos = getCanvasPos(e);
+  lastX = pos.x; lastY = pos.y;
+});
+
+canvas.addEventListener('mousemove', (e) => {
+  if (!drawing) return;
+  const pos = getCanvasPos(e);
+  const drawData = { tool: currentTool, color: currentColor, width: strokeWidth, x0: lastX, y0: lastY, x1: pos.x, y1: pos.y };
+  applyDrawing(drawData);
+  send({ type: 'canvas_draw', drawData });
+  lastX = pos.x; lastY = pos.y;
+});
+
+canvas.addEventListener('mouseup', () => { drawing = false; });
+canvas.addEventListener('mouseleave', () => { drawing = false; });
+
+function applyDrawing(d) {
+  ctx.beginPath();
+  ctx.moveTo(d.x0, d.y0);
+  ctx.lineTo(d.x1, d.y1);
+  ctx.strokeStyle = d.tool === 'eraser' ? '#ffffff' : d.color;
+  ctx.lineWidth = d.tool === 'eraser' ? d.width * 4 : d.width;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.stroke();
+}
+
+function remoteDrawing(drawData) { applyDrawing(drawData); }
+
+function clearCanvas() {
+  clearCanvasLocal();
+  send({ type: 'canvas_clear' });
+}
+
+function clearCanvasLocal() {
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+}
+
+function setTool(tool) {
+  currentTool = tool;
+  document.getElementById('toolPen').classList.toggle('active', tool === 'pen');
+  document.getElementById('toolEraser').classList.toggle('active', tool === 'eraser');
+}
+
+function setColor(el) {
+  currentColor = el.dataset.color;
+  document.querySelectorAll('.swatch').forEach(s => s.classList.remove('active'));
+  el.classList.add('active');
+  if (currentTool === 'eraser') setTool('pen');
+}
+
+document.getElementById('strokeSlider').addEventListener('input', (e) => { strokeWidth = parseInt(e.target.value); });
+
+// Inicializar canvas blanco
+clearCanvasLocal();
+
+// ═══════════════════════════════════════════════════════
+// UI HELPERS
+// ═══════════════════════════════════════════════════════
+function setStatus(s) {
+  const dot = document.getElementById('statusDot');
+  const statStatus = document.getElementById('statStatus');
+  const statStatusText = document.getElementById('statStatusText');
+  dot.className = 'status-dot';
+  if (s === 'connected') {
+    dot.classList.add('connected');
+    statStatus.style.color = 'var(--accent3)';
+    statStatus.textContent = '●';
+    statStatusText.textContent = 'Conectado';
+    document.getElementById('sendBtn').disabled = false;
+  } else if (s === 'connecting') {
+    dot.classList.add('connecting');
+    statStatus.style.color = 'var(--warn)';
+    statStatus.textContent = '◌';
+    statStatusText.textContent = 'Conectando...';
+    document.getElementById('sendBtn').disabled = true;
+  } else {
+    statStatus.style.color = 'var(--danger)';
+    statStatus.textContent = '●';
+    statStatusText.textContent = 'Desconectado';
+    document.getElementById('sendBtn').disabled = true;
+  }
+}
+
+function updateUserList(users) {
+  const list = document.getElementById('userList');
+  list.innerHTML = '';
+  users.forEach(u => {
+    const div = document.createElement('div');
+    div.className = `user-item ${u.id === myId ? 'me' : ''}`;
+    div.innerHTML = `<div class="avatar">${u.username.substring(0,2).toUpperCase()}</div><span>${u.id === myId ? 'Tú' : u.username}</span>`;
+    list.appendChild(div);
+  });
+}
+
+function updateUsersCount(n) {
+  document.getElementById('usersBadge').textContent = `${n} usuario${n!==1?'s':''}`;
+  document.getElementById('statUsers').textContent = n;
+}
+
+function updateStats() {
+  document.getElementById('statMsgSent').textContent = stats.sent;
+  document.getElementById('statMsgRecv').textContent = stats.received;
+}
+
+function startUptimeTimer() {
+  clearInterval(uptimeInterval);
+  uptimeInterval = setInterval(() => {
+    const elapsed = Math.floor((Date.now() - connectTime) / 1000);
+    const m = String(Math.floor(elapsed / 60)).padStart(2, '0');
+    const s = String(elapsed % 60).padStart(2, '0');
+    document.getElementById('statUptime').textContent = `${m}:${s}`;
+  }, 1000);
+}
+
+function startPingInterval() {
+  clearInterval(pingInterval);
+  pingInterval = setInterval(() => {
+    lastPingTime = Date.now();
+    send({ type: 'ping' });
+  }, 5000);
+}
+
+// ── LOG ──
+function logEntry(type, msg) {
+  const area = document.getElementById('logArea');
+  const div = document.createElement('div');
+  div.className = 'log-entry';
+  const symbols = { send: '↑', recv: '↓', sys: '◆', err: '✕' };
+  div.innerHTML = `
+    <span class="log-time">${new Date().toLocaleTimeString()}</span>
+    <span class="log-type ${type}">${symbols[type] || '·'}</span>
+    <span class="log-msg">${escapeHtml(String(msg))}</span>
+  `;
+  area.appendChild(div);
+  area.scrollTop = area.scrollHeight;
+  // Limitar a 200 entradas
+  while (area.children.length > 200) area.removeChild(area.firstChild);
+}
+
+function clearLog() { document.getElementById('logArea').innerHTML = ''; }
+
+// ── TABS ──
+function switchTab(name) {
+  document.querySelectorAll('.tab').forEach((t, i) => {
+    const names = ['chat', 'canvas', 'log', 'stats'];
+    t.classList.toggle('active', names[i] === name);
+  });
+  document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+  document.getElementById(name + 'Panel').classList.add('active');
+}
+
+// ── MODAL IMAGEN ──
+function openImgModal(src) {
+  document.getElementById('imgModalImg').src = src;
+  document.getElementById('imgModal').classList.remove('hidden');
+}
+function closeImgModal() {
+  document.getElementById('imgModal').classList.add('hidden');
+}
+
+// ── DESCARGA ──
+function downloadFile(dataUrl, filename) {
+  const a = document.createElement('a');
+  a.href = dataUrl;
+  a.download = filename;
+  a.click();
+}
+
+function getFileIcon(filename) {
+  const ext = filename.split('.').pop().toLowerCase();
+  const icons = { pdf: '📄', doc: '📝', docx: '📝', xls: '📊', xlsx: '📊', zip: '🗜', txt: '📃', js: '⚙️', py: '🐍', mp3: '🎵', mp4: '🎬' };
+  return icons[ext] || '📁';
+}
+
+function escapeHtml(str) {
+  return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+// ═══════════════════════════════════════════════════════
+// INICIAR
+// ═══════════════════════════════════════════════════════
+connect();
+</script>
+</body>
+</html>
